@@ -16,7 +16,7 @@ struct ansi_display : public i_memory {
     : m_buffer(width * height, 0x00), m_out(os)
   { }
 
-  types::byte read(types::word address) const override {
+  types::byte operator[](types::word address) const override {
     if (address == m_draw_reg_addr) {
       draw();
       return m_draw_register;
@@ -24,26 +24,18 @@ struct ansi_display : public i_memory {
     return m_buffer[address];
   }
 
-  types::byte& ref(types::word address) override {
+  types::byte& operator[](types::word address) override {
     if (address == m_draw_reg_addr) {
       draw();
       return m_draw_register;
     }
     return m_buffer[address];
-  }
-
-  void write(types::word address, types::byte value) override {
-    if (address == m_draw_reg_addr) {
-      draw();
-      return;
-    }
-    m_buffer[address] = value;
   }
 
   void draw() const {
     for (size_t y = 0; y < height; ++y) {
       for (size_t x = 0; x < width; ++x) {
-        const auto rgb = read(y * width + x);
+        const auto rgb = m_buffer[y * width + x];
         const auto r = (rgb & 0b11100000) >> 5;
         const auto g = (rgb & 0b00011100) >> 2;
         const auto b = (rgb & 0b00000011);

@@ -12,12 +12,12 @@ int main() {
   struct : i_memory {
     ansi_display<23, 13> display;
     byte m[MEMSIZE] = { 0x0 };
-    byte read(word a) const override {
-      if (a >= 0x2000 && a < 0x2FFF) return display.read(a - 0x2000);
+    byte operator[](word a) const override {
+      if (a >= 0x2000 && a < 0x2FFF) return display[a - 0x2000];
       return m[a];
     }
-    byte& ref(word a) override {
-      if (a >= 0x2000 && a < 0x2FFF) return display.ref(a - 0x2000);
+    byte& operator[](word a) override {
+      if (a >= 0x2000 && a < 0x2FFF) return display[a - 0x2000];
       return m[a];
     }
   } memory;
@@ -41,7 +41,7 @@ int main() {
   };
 
   for (size_t i = 0; i < program.size(); ++i) {
-    memory.write(0x0600 + i, program[i]);
+    memory[0x0600 + i] = program[i];
   }
 
   memory[mos6502::RES_LB] = 0x00; // Reset vector set to address 0x0600
@@ -86,7 +86,8 @@ int main() {
   simple_debugger();
 
   try {
-    cpu.execute(simple_debugger);
+    while(true)
+      cpu.tick(/*simple_debugger*/);
   }
   catch (const std::exception& e) {
     printf("%s\n", e.what());
