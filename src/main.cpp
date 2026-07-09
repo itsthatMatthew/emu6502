@@ -1,4 +1,5 @@
 #include "cpu/mos6502.hpp"
+#include "peripherals/display/ansi_display.hpp"
 
 #include <cstdio>
 #include <array>
@@ -9,34 +10,44 @@ int main() {
 
   constexpr size_t MEMSIZE = 0xFFFF + 1; // 0xFFFF should be a valid address
   struct : i_memory {
-    std::array<byte, MEMSIZE> m = {0};
+    ansi_display<23, 13> display;
+    byte m[MEMSIZE] = { 0x0 };
     byte read(word a) const override {
-      return m.at(a);
+      if (a >= 0x2000 && a < 0x2FFF) return display.read(a - 0x2000);
+      return m[a];
     }
     byte& ref(word a) override {
-      return m.at(a);
-    }
-    void write(word a, byte v) override {
-      m.at(a) = v;
+      if (a >= 0x2000 && a < 0x2FFF) return display.ref(a - 0x2000);
+      return m[a];
     }
   } memory;
 
   printf("Setting up memory...\n");
-  memory[0xE000] = 0xA9; // LDA #$10 ; Load 16 to the accumulator
-  memory[0xE001] = 0x10; // 
-  memory[0xE002] = 0x69; // ADC #$01 ; Add 1 to the accumulator
-  memory[0xE003] = 0x01; //
-  memory[0xE004] = 0x8D; // STA $E00A ; Store the accumulator's value at memory
-  memory[0xE005] = 0x0A; //           ; location 0xE00A
-  memory[0xE006] = 0xE0; //
-  memory[0xE007] = 0x4C; // JMP $E002 ; jump back to adding 1 to the accumulator
-  memory[0xE008] = 0x02; //
-  memory[0xE009] = 0xE0; //
 
-  memory[mos6502::RES_LB] = 0x00; // Reset vector set to address 0xE000
-  memory[mos6502::RES_HB] = 0xE0;
+  const std::vector<byte> program = {
+    0xA2, 0x00, // LDX #$00
+    0xA9, 0x00, // LDA #$00
+
+    0x9D, 0x00, 0x20, // STA $2000,X
+    0xE8, // INX
+    0x18, // CLC
+    0x69, 0x01, // ADC #$01
+    0xE0, 0x00, // CPX #$00
+    0xD0, 0xF5, // BNE -11
+
+    0xA9, 0x01, // LDA #$01
+    0x8D, 0x2B, 0x21, // STA $2101
+    0x4C, 0x14, 0x06 // JMP $6014
+  };
+
+  for (size_t i = 0; i < program.size(); ++i) {
+    memory.write(0x0600 + i, program[i]);
+  }
+
+  memory[mos6502::RES_LB] = 0x00; // Reset vector set to address 0x0600
+  memory[mos6502::RES_HB] = 0x06;
   memory[mos6502::IRQ_LB] = 0x00; // Interrupt vector as well (for now)
-  memory[mos6502::IRQ_HB] = 0xE0; // Could be triggered by BRK (0x00)
+  memory[mos6502::IRQ_HB] = 0x06; // Could be triggered by BRK (0x00)
   
   printf("Setting up MOS6502...\n");
   mos6502 cpu(memory);
@@ -46,13 +57,13 @@ int main() {
     printf("\n%lu. cycle\n", cycle++);
 
     printf("[CPU]\n");
-    printf("  AC [0x%02X]\n", cpu.AC);
-    printf("  X  [0x%02X]\n", cpu.X);
-    printf("  Y  [0x%02X]\n", cpu.Y);
+    printf("  AC [0x%02X] (%d)\n", cpu.AC, cpu.AC);
+    printf("  X  [0x%02X] (%d)\n", cpu.X, cpu.X);
+    printf("  Y  [0x%02X] (%d)\n", cpu.Y, cpu.Y);
     printf("  SP [0x%02X]\n", cpu.SP);
-    printf("  PC [0x%04X]\n", cpu.PC);
-    printf("  SR [0x%02X]\n", cpu.SR);
-    
+    printf("  PC [0x%04X] (NV-BDIZC)\n", cpu.PC);
+    printf("  SR [0x%02X]   (%u%u%u%u%u%u%u%u)\n", cpu.SR, (cpu.SR & N) >> 7, (cpu.SR & V) >> 6, (cpu.SR & U) >> 5, (cpu.SR & B) >> 4, (cpu.SR & D) >> 3, (cpu.SR & I) >> 2, (cpu.SR & Z) >> 1, (cpu.SR & C) >> 0);
+
     printf("[STACK]\n");
     constexpr int stack_eps = 3;
     for (int idx = std::max<int>(0, cpu.SP - stack_eps); idx <= std::min<int>(255, cpu.SP + stack_eps); idx++) {
@@ -67,6 +78,7 @@ int main() {
       printf("[0x%04X] 0x%02X\n", idx, memory[idx]);
     }
 
+    printf("Press any key to step...");
     getchar();
   };
 
