@@ -1,17 +1,21 @@
 #include "mos6502.hpp"
 
-#define CASE(opcode, instruction, mode) case opcode: instruction<mode>(); break;
+#define CASE(opcode, instruction, mode) \
+  case opcode: return [this]() { instruction<mode>(); }; break;
 
-void mos6502::execute(std::function<void()> attached) {
-  while (true) {
-    execute_next();
-    if (attached) attached();
-  }
+void mos6502::tick(std::function<void()> attached) {
+  const auto opcode = fetch();
+  const auto instruction = decode(opcode);
+  execute(instruction);
+
+  if (attached) attached();
 }
 
-void mos6502::execute_next() {
-  // https://en.wikipedia.org/wiki/MOS_Technology_6502#Instruction_table
-  const types::byte opcode = fetch_next_byte();
+types::byte mos6502::fetch() {
+  return fetch_next_byte();
+}
+
+std::function<void()> mos6502::decode(types::byte opcode) {
   switch (opcode) {
     CASE(0x00, BRK, IMPLIED);
     CASE(0x10, BPL, RELATIVE);
@@ -176,6 +180,10 @@ void mos6502::execute_next() {
     CASE(0xEE, INC, ABSOLUTE);
     CASE(0xFE, INC, ABSOLUTE_X);
 
-    default: NOP<IMPLIED>(); break;
+    default: return [this]() { NOP<IMPLIED>(); }; break;
   }
+}
+
+void mos6502::execute(std::function<void()> instruction) {
+  instruction();
 }

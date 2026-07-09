@@ -22,9 +22,13 @@ enum processor_status_flags : types::byte {
   template<> void mos6502::name<mode>()
 
 struct mos6502 {
-  void execute(std::function<void()> attached = nullptr);
+  void tick(std::function<void()> attached = nullptr);
 
 //private:
+  types::byte fetch();
+  std::function<void()> decode(types::byte);
+  void execute(std::function<void()>);
+
   struct cpu_registers {
     types::word PC;
     types::byte AC;
