@@ -6,11 +6,11 @@ mos6502::mos6502(i_memory& memory) : m_memory(memory) {
   JMP<ABSOLUTE>();
 }
 
-void mos6502::set_flag(processor_status_flags flag, bool condition) {
+void mos6502::set_flag(types::byte flag, bool condition) {
   if (condition) SR |= flag;
   else SR &= ~flag;
 }
-processor_status mos6502::get_flag(processor_status_flags flag) const {
+types::byte mos6502::get_flag(types::byte flag) const {
   return SR & flag;
 }
 

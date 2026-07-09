@@ -1,9 +1,9 @@
 #include "../common/types.hpp"
-#include "../common/memory.hpp"
+#include "../common/i_memory.hpp"
+#include "../common/addressing.hpp"
 #include <functional>
 
-using processor_status = types::byte;
-enum processor_status_flags : processor_status {
+enum processor_status_flags : types::byte {
   C = (1 << 0),
   Z = (1 << 1),
   I = (1 << 2),
@@ -14,27 +14,12 @@ enum processor_status_flags : processor_status {
   N = (1 << 7)
 };
 
-enum addressing_modes {
-  IMPLIED,
-  IMMEDIATE,
-  ACCUMULATOR,
-  ZERO_PAGE,
-  ZERO_PAGE_X,
-  ZERO_PAGE_Y,
-  ABSOLUTE,
-  ABSOLUTE_X,
-  ABSOLUTE_Y,
-  INDIRECT,
-  INDIRECT_X,
-  INDIRECT_Y,
-  RELATIVE
-};
+#define DECLARE(name) \
+  template<addressing_modes mode> void name() \
+  { static_assert(false, "Unsupported addressing mode"); }
 
-#define UNSUPPORTED_ADDRESSING_MODE \
-  static_assert(false, "Unsupported addressing mode")
-#define DECLARE(name) template<addressing_modes mode> void name() \
-  { UNSUPPORTED_ADDRESSING_MODE; }
-#define INSTRUCTION(name, mode) template<> void mos6502::name<mode>()
+#define INSTRUCTION(name, mode) \
+  template<> void mos6502::name<mode>()
 
 struct mos6502 {
   void execute(std::function<void()> attached = nullptr);
@@ -45,7 +30,7 @@ struct mos6502 {
     types::byte AC;
     types::byte X;
     types::byte Y;
-    processor_status SR;
+    types::byte SR;
     types::byte SP;
   } registers;
 
@@ -53,7 +38,7 @@ struct mos6502 {
   types::byte& AC = registers.AC;
   types::byte& X = registers.X;
   types::byte& Y = registers.Y;
-  processor_status& SR = registers.SR;
+  types::byte& SR = registers.SR;
   types::byte& SP = registers.SP;
 
   static constexpr types::word STACK_PAGE = 0x0100;
@@ -67,8 +52,8 @@ struct mos6502 {
   i_memory& m_memory;
   mos6502(i_memory& memory);
 
-  void set_flag(processor_status_flags flag, bool condition);
-  [[nodiscard]] processor_status get_flag(processor_status_flags flag) const;
+  void set_flag(types::byte flag, bool condition);
+  [[nodiscard]] types::byte get_flag(types::byte flag) const;
 
   void push_stack(types::byte value);
   [[nodiscard]] types::byte pop_stack();
@@ -77,9 +62,9 @@ struct mos6502 {
   [[nodiscard]] types::word fetch_next_address();
 
   template<addressing_modes mode>
-  [[noreturn]] types::byte fetch() { UNSUPPORTED_ADDRESSING_MODE; }
+  [[noreturn]] types::byte fetch() { static_assert(false, "Unsupported addressing mode"); }
   template<addressing_modes mode>
-  void store(types::byte data) { UNSUPPORTED_ADDRESSING_MODE; }
+  void store(types::byte data) { static_assert(false, "Unsupported addressing mode"); }
 
   void execute_next();
 
