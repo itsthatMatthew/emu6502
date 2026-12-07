@@ -1,8 +1,59 @@
-#include "../common/types.hpp"
-#include "../common/i_memory.hpp"
-#include "../common/addressing.hpp"
-#include <functional>
+#pragma once
 
+/// Main header file for the 6502's class architecture and declarations.
+
+#include "common/types.hpp"
+#include "common/i_memory.hpp"
+#include "common/addressing.hpp"
+#include <functional>
+#include <string_view>
+
+/// Declares an operation that is supported, but does not specify which
+/// addressing modes will be implemented. Calling the given method with an
+/// unimplemented addressing mode results in a compile time error.
+#define DECLARE(name) \
+  template<addressing_modes mode> inline void name() \
+  { static_assert(false, "Unsupported addressing mode"); } \
+  template<addressing_modes mode> inline void name##_impl();
+
+/// Declares that a specific addressing mode will be valid. Forwards execution
+/// to the umbrella implementation definition (through template instantiation).
+#define MODE(name, mode) \
+  template<> inline void mos6502::name<mode>() { name##_impl<mode>(); }
+
+/// Instruction implementation header with implicit addressing mode.
+#define INSTRUCTION_IMPL(name) \
+  template<addressing_modes mode> inline void mos6502::name##_impl()
+
+/// Instruction implementation header with explicit addressing mode.
+#define INSTRUCTION_W_MODE(name, mode) \
+  template<> inline void mos6502::name<mode>()
+
+/// Macro selector to support both implicit and explicit header instantiations.
+#define GET_MACRO(_1, _2, name, ...) name
+
+/// Instruction implementation header for both implicit and explicit addressing
+/// modes. With just the instruction name specified, an implicit mode function
+/// header will be generated, that can be called with any addressing mode. With
+/// both the instruction name and addressing mode specified, an explicit mode
+/// function header will be generated.
+///
+/// Explicit mode example:
+///   INSTRUCTION(JMP, ABSOLUTE) { ... }
+///   INSTRUCTION(JMP, INDIRECT) { ... }
+/// Instruction can only be called in the specified addressing mode(s).
+/// Multiple addressing mode implementations are allowed for the same
+/// instruction.
+///
+/// Implicit mode example:
+///   MODE(BIT, ZERO_PAGE);
+///   MODE(BIT, ABSOLUTE);
+///   INSTRUCTION(BIT) { ... }
+/// Instruction can be called by any addressing mode, but that mode has to be
+/// declared by a MODE() macro.
+#define INSTRUCTION(...) GET_MACRO(__VA_ARGS__, INSTRUCTION_W_MODE, INSTRUCTION_IMPL)(__VA_ARGS__)
+
+/// Numerical position definitions for the processor status flags.
 enum processor_status_flags : types::byte {
   C = (1 << 0),
   Z = (1 << 1),
@@ -14,20 +65,18 @@ enum processor_status_flags : types::byte {
   N = (1 << 7)
 };
 
-#define DECLARE(name) \
-  template<addressing_modes mode> void name() \
-  { static_assert(false, "Unsupported addressing mode"); }
-
-#define INSTRUCTION(name, mode) \
-  template<> void mos6502::name<mode>()
-
+/// The MOS6502 processor's class definition.
 struct mos6502 {
+  struct decoded_instruction {
+    std::function<void()> execute;
+    std::string_view mnemonic;
+  };
+
   void tick(std::function<void()> attached = nullptr);
+  void reset();
 
 //private:
-  types::byte fetch();
-  std::function<void()> decode(types::byte);
-  void execute(std::function<void()>);
+  decoded_instruction decode(types::byte);
 
   struct cpu_registers {
     types::word PC;
@@ -54,6 +103,7 @@ struct mos6502 {
   static constexpr types::word IRQ_HB = 0xFFFF;
 
   i_memory& m_memory;
+  types::word m_shift_rotate_address = 0;
   mos6502(i_memory& memory);
 
   void set_flag(types::byte flag, bool condition);
@@ -70,7 +120,9 @@ struct mos6502 {
   template<addressing_modes mode>
   void store(types::byte data) { static_assert(false, "Unsupported addressing mode"); }
 
-  void execute_next();
+/// The following instruction mnemonics will be callable in at least one
+/// addressing mode. Some have only a single valid mode, while others have
+/// multiple, see the reference: http://www.6502.org/tutorials/6502opcodes.html
 
   DECLARE(ADC);
   DECLARE(AND);
@@ -128,190 +180,381 @@ struct mos6502 {
   DECLARE(TXA);
   DECLARE(TXS);
   DECLARE(TYA);
+
+/// The following are conditional helper functions for an easier implementation.
+
+  template<addressing_modes mode>types::byte shift_rotate_addressing();
+
+  template<addressing_modes mode>
+  void store_shift_rotate(types::byte value) {
+    if constexpr (mode == ACCUMULATOR) AC = value;
+    else m_memory.write(m_shift_rotate_address, value);
+  }
+
+  void branch(bool condition) {
+    const types::byte memory = fetch_next_byte();
+    const types::word offset = (memory & 0x80) ? (memory | 0xFF00) : memory;
+    const types::word ptr = PC + offset;
+    if (condition) PC = ptr;
+  }
+
+  void register_dec(types::byte& reg) {
+    types::byte result = --reg;
+    set_flag(Z, result == 0);
+    set_flag(N, result & 0x80);
+  }
+
+  void register_inc(types::byte& reg) {
+    types::byte result = ++reg;
+    set_flag(Z, result == 0);
+    set_flag(N, result & 0x80);
+  }
+
+  void transfer_flags(types::byte result) {
+    set_flag(Z, result == 0);
+    set_flag(N, result & 0x80);
+  }
 };
 
-// http://www.6502.org/tutorials/6502opcodes.html#ASL
+/// The following are various instruction definitions.
 
-INSTRUCTION(ADC, IMMEDIATE);
-INSTRUCTION(ADC, ZERO_PAGE);
-INSTRUCTION(ADC, ZERO_PAGE_X);
-INSTRUCTION(ADC, ABSOLUTE);
-INSTRUCTION(ADC, ABSOLUTE_X);
-INSTRUCTION(ADC, ABSOLUTE_Y);
-INSTRUCTION(ADC, INDIRECT_X);
-INSTRUCTION(ADC, INDIRECT_Y);
+MODE(ADC, IMMEDIATE);
+MODE(ADC, ZERO_PAGE);
+MODE(ADC, ZERO_PAGE_X);
+MODE(ADC, ABSOLUTE);
+MODE(ADC, ABSOLUTE_X);
+MODE(ADC, ABSOLUTE_Y);
+MODE(ADC, INDIRECT_X);
+MODE(ADC, INDIRECT_Y);
+INSTRUCTION(ADC) {
+  const auto memory = fetch<mode>();
+  const types::word result = AC + memory + get_flag(C);
+  set_flag(C, result > 0xFF);
+  set_flag(Z, result == 0);
+  set_flag(V, (result ^ AC) & (result ^ memory) & 0x80);
+  set_flag(N, result & 0x80);
+  AC = result & 0xFF;
+}
 
-INSTRUCTION(AND, IMMEDIATE);
-INSTRUCTION(AND, ZERO_PAGE);
-INSTRUCTION(AND, ZERO_PAGE_X);
-INSTRUCTION(AND, ABSOLUTE);
-INSTRUCTION(AND, ABSOLUTE_X);
-INSTRUCTION(AND, ABSOLUTE_Y);
-INSTRUCTION(AND, INDIRECT_X);
-INSTRUCTION(AND, INDIRECT_Y);
+MODE(AND, IMMEDIATE);
+MODE(AND, ZERO_PAGE);
+MODE(AND, ZERO_PAGE_X);
+MODE(AND, ABSOLUTE);
+MODE(AND, ABSOLUTE_X);
+MODE(AND, ABSOLUTE_Y);
+MODE(AND, INDIRECT_X);
+MODE(AND, INDIRECT_Y);
+INSTRUCTION(AND) {
+  const auto memory = fetch<mode>();
+  AC &= memory;
+  set_flag(Z, AC == 0);
+  set_flag(N, AC & 0x80);
+}
 
-INSTRUCTION(ASL, ACCUMULATOR);
-INSTRUCTION(ASL, ZERO_PAGE);
-INSTRUCTION(ASL, ZERO_PAGE_X);
-INSTRUCTION(ASL, ABSOLUTE);
-INSTRUCTION(ASL, ABSOLUTE_X);
+MODE(ASL, ACCUMULATOR);
+MODE(ASL, ZERO_PAGE);
+MODE(ASL, ZERO_PAGE_X);
+MODE(ASL, ABSOLUTE);
+MODE(ASL, ABSOLUTE_X);
+INSTRUCTION(ASL) {
+  types::byte value = shift_rotate_addressing<mode>();
+  set_flag(C, value & 0x80);
+  value <<= 1;
+  set_flag(Z, value == 0);
+  set_flag(N, 0);
+  store_shift_rotate<mode>(value);
+}
 
-INSTRUCTION(BIT, ZERO_PAGE);
-INSTRUCTION(BIT, ABSOLUTE);
+MODE(BIT, ZERO_PAGE);
+MODE(BIT, ABSOLUTE);
+INSTRUCTION(BIT) {
+  const auto memory = fetch<mode>();
+  set_flag(Z, (AC & memory) == 0);
+  set_flag(V, memory & V);
+  set_flag(N, memory & N);
+}
 
-INSTRUCTION(BPL, RELATIVE);
-INSTRUCTION(BMI, RELATIVE);
-INSTRUCTION(BVC, RELATIVE);
-INSTRUCTION(BVS, RELATIVE);
-INSTRUCTION(BCC, RELATIVE);
-INSTRUCTION(BCS, RELATIVE);
-INSTRUCTION(BNE, RELATIVE);
-INSTRUCTION(BEQ, RELATIVE);
+INSTRUCTION(BPL, RELATIVE) { branch(!get_flag(N)); }
+INSTRUCTION(BMI, RELATIVE) { branch(get_flag(N)); }
+INSTRUCTION(BVC, RELATIVE) { branch(!get_flag(V)); }
+INSTRUCTION(BVS, RELATIVE) { branch(get_flag(V)); }
+INSTRUCTION(BCC, RELATIVE) { branch(!get_flag(C)); }
+INSTRUCTION(BCS, RELATIVE) { branch(get_flag(C)); }
+INSTRUCTION(BNE, RELATIVE) { branch(!get_flag(Z)); }
+INSTRUCTION(BEQ, RELATIVE) { branch(get_flag(Z)); }
 
-INSTRUCTION(BRK, IMPLIED);
+INSTRUCTION(BRK, IMPLIED) {
+  (void)fetch_next_byte();
+  push_stack((PC >> 8)& 0xFF);
+  push_stack(PC & 0xFF);
+  push_stack(SR | 0b00110000);
+  PC = m_memory.read(IRQ_LB) + (m_memory.read(IRQ_HB) << 8);
+}
 
-INSTRUCTION(CMP, IMMEDIATE);
-INSTRUCTION(CMP, ZERO_PAGE);
-INSTRUCTION(CMP, ZERO_PAGE_X);
-INSTRUCTION(CMP, ABSOLUTE);
-INSTRUCTION(CMP, ABSOLUTE_X);
-INSTRUCTION(CMP, ABSOLUTE_Y);
-INSTRUCTION(CMP, INDIRECT_X);
-INSTRUCTION(CMP, INDIRECT_Y);
+MODE(CMP, IMMEDIATE);
+MODE(CMP, ZERO_PAGE);
+MODE(CMP, ZERO_PAGE_X);
+MODE(CMP, ABSOLUTE);
+MODE(CMP, ABSOLUTE_X);
+MODE(CMP, ABSOLUTE_Y);
+MODE(CMP, INDIRECT_X);
+MODE(CMP, INDIRECT_Y);
+INSTRUCTION(CMP) {
+  const auto memory = fetch<mode>();
+  set_flag(C, AC >= memory);
+  set_flag(Z, AC == memory);
+  set_flag(N, (AC - memory) & 0x80);
+}
 
-INSTRUCTION(CPX, IMMEDIATE);
-INSTRUCTION(CPX, ZERO_PAGE);
-INSTRUCTION(CPX, ABSOLUTE);
+MODE(CPX, IMMEDIATE);
+MODE(CPX, ZERO_PAGE);
+MODE(CPX, ABSOLUTE);
+INSTRUCTION(CPX) {
+  const auto memory = fetch<mode>();
+  set_flag(C, X >= memory);
+  set_flag(Z, X == memory);
+  set_flag(N, (X - memory) & 0x80);
+}
 
-INSTRUCTION(CPY, IMMEDIATE);
-INSTRUCTION(CPY, ZERO_PAGE);
-INSTRUCTION(CPY, ABSOLUTE);
+MODE(CPY, IMMEDIATE);
+MODE(CPY, ZERO_PAGE);
+MODE(CPY, ABSOLUTE);
+INSTRUCTION(CPY) {
+  const auto memory = fetch<mode>();
+  set_flag(C, Y >= memory);
+  set_flag(Z, Y == memory);
+  set_flag(N, (Y - memory) & 0x80);
+}
 
-INSTRUCTION(DEC, ZERO_PAGE);
-INSTRUCTION(DEC, ZERO_PAGE_X);
-INSTRUCTION(DEC, ABSOLUTE);
-INSTRUCTION(DEC, ABSOLUTE_X);
+MODE(DEC, ZERO_PAGE);
+MODE(DEC, ZERO_PAGE_X);
+MODE(DEC, ABSOLUTE);
+MODE(DEC, ABSOLUTE_X);
+INSTRUCTION(DEC) {
+  const types::word address = fetch<mode>();
+  const types::byte result = static_cast<types::byte>(m_memory.read(address) - 1);
+  m_memory.write(address, result);
+  set_flag(Z, result == 0);
+  set_flag(N, result & 0x80);
+}
 
-INSTRUCTION(EOR, IMMEDIATE);
-INSTRUCTION(EOR, ZERO_PAGE);
-INSTRUCTION(EOR, ZERO_PAGE_X);
-INSTRUCTION(EOR, ABSOLUTE);
-INSTRUCTION(EOR, ABSOLUTE_X);
-INSTRUCTION(EOR, ABSOLUTE_Y);
-INSTRUCTION(EOR, INDIRECT_X);
-INSTRUCTION(EOR, INDIRECT_Y);
 
-INSTRUCTION(CLC, IMPLIED);
-INSTRUCTION(SEC, IMPLIED);
-INSTRUCTION(CLI, IMPLIED);
-INSTRUCTION(SEI, IMPLIED);
-INSTRUCTION(CLV, IMPLIED);
-INSTRUCTION(CLD, IMPLIED);
-INSTRUCTION(SED, IMPLIED);
+MODE(EOR, IMMEDIATE);
+MODE(EOR, ZERO_PAGE);
+MODE(EOR, ZERO_PAGE_X);
+MODE(EOR, ABSOLUTE);
+MODE(EOR, ABSOLUTE_X);
+MODE(EOR, ABSOLUTE_Y);
+MODE(EOR, INDIRECT_X);
+MODE(EOR, INDIRECT_Y);
+INSTRUCTION(EOR) {
+  const auto memory = fetch<mode>();
+  AC ^= memory;
+  set_flag(Z, AC == 0);
+  set_flag(N, AC & 0x80);
+}
 
-INSTRUCTION(INC, ZERO_PAGE);
-INSTRUCTION(INC, ZERO_PAGE_X);
-INSTRUCTION(INC, ABSOLUTE);
-INSTRUCTION(INC, ABSOLUTE_X);
+INSTRUCTION(CLC, IMPLIED) { set_flag(C, false); }
+INSTRUCTION(SEC, IMPLIED) { set_flag(C, true); }
+INSTRUCTION(CLI, IMPLIED) { set_flag(I, false); }
+INSTRUCTION(SEI, IMPLIED) { set_flag(I, true); }
+INSTRUCTION(CLV, IMPLIED) { set_flag(V, false); }
+INSTRUCTION(CLD, IMPLIED) { set_flag(D, false); }
+INSTRUCTION(SED, IMPLIED) { set_flag(D, true); }
 
-INSTRUCTION(JMP, ABSOLUTE);
-INSTRUCTION(JMP, INDIRECT);
+MODE(INC, ZERO_PAGE);
+MODE(INC, ZERO_PAGE_X);
+MODE(INC, ABSOLUTE);
+MODE(INC, ABSOLUTE_X);
+INSTRUCTION(INC) {
+  const auto address = fetch<mode>();
+  types::byte result = static_cast<types::byte>(m_memory.read(address) + 1);
+  m_memory.write(address, result);
+  set_flag(Z, result == 0);
+  set_flag(N, result & 0x80);
+}
 
-INSTRUCTION(JSR, ABSOLUTE);
+INSTRUCTION(JMP, ABSOLUTE) { PC = fetch_next_address(); }
+INSTRUCTION(JMP, INDIRECT) { 
+  const types::word pointer_low = fetch_next_byte();
+  const types::word pointer_high = fetch_next_byte();
+  const types::word low = m_memory.read((pointer_high << 8) + pointer_low);
+  const types::word high = m_memory.read((pointer_high << 8) + (pointer_low + 1) % 256);
+  PC = (high << 8) + low;
+}
 
-INSTRUCTION(LDA, IMMEDIATE);
-INSTRUCTION(LDA, ZERO_PAGE);
-INSTRUCTION(LDA, ZERO_PAGE_X);
-INSTRUCTION(LDA, ABSOLUTE);
-INSTRUCTION(LDA, ABSOLUTE_X);
-INSTRUCTION(LDA, ABSOLUTE_Y);
-INSTRUCTION(LDA, INDIRECT_X);
-INSTRUCTION(LDA, INDIRECT_Y);
 
-INSTRUCTION(LDX, IMMEDIATE);
-INSTRUCTION(LDX, ZERO_PAGE);
-INSTRUCTION(LDX, ZERO_PAGE_Y);
-INSTRUCTION(LDX, ABSOLUTE);
-INSTRUCTION(LDX, ABSOLUTE_Y);
+INSTRUCTION(JSR, ABSOLUTE) {
+  push_stack((PC >> 8) & 0xFF);
+  push_stack(PC & 0xFF);
+  PC = fetch_next_address();
+}
 
-INSTRUCTION(LDY, IMMEDIATE);
-INSTRUCTION(LDY, ZERO_PAGE);
-INSTRUCTION(LDY, ZERO_PAGE_X);
-INSTRUCTION(LDY, ABSOLUTE);
-INSTRUCTION(LDY, ABSOLUTE_X);
+MODE(LDA, IMMEDIATE);
+MODE(LDA, ZERO_PAGE);
+MODE(LDA, ZERO_PAGE_X);
+MODE(LDA, ABSOLUTE);
+MODE(LDA, ABSOLUTE_X);
+MODE(LDA, ABSOLUTE_Y);
+MODE(LDA, INDIRECT_X);
+MODE(LDA, INDIRECT_Y);
+INSTRUCTION(LDA) {
+  const auto memory = fetch<mode>();
+  AC = memory;
+  set_flag(Z, AC == 0);
+  set_flag(N, AC & 0x80);
+}
 
-INSTRUCTION(LSR, ACCUMULATOR);
-INSTRUCTION(LSR, ZERO_PAGE);
-INSTRUCTION(LSR, ZERO_PAGE_X);
-INSTRUCTION(LSR, ABSOLUTE);
-INSTRUCTION(LSR, ABSOLUTE_X);
+MODE(LDX, IMMEDIATE);
+MODE(LDX, ZERO_PAGE);
+MODE(LDX, ZERO_PAGE_Y);
+MODE(LDX, ABSOLUTE);
+MODE(LDX, ABSOLUTE_Y);
+INSTRUCTION(LDX) {
+  const auto memory = fetch<mode>();
+  X = memory;
+  set_flag(Z, X == 0);
+  set_flag(N, X & 0x80);
+}
 
-INSTRUCTION(NOP, IMPLIED);
+MODE(LDY, IMMEDIATE);
+MODE(LDY, ZERO_PAGE);
+MODE(LDY, ZERO_PAGE_X);
+MODE(LDY, ABSOLUTE);
+MODE(LDY, ABSOLUTE_X);
+INSTRUCTION(LDY) {
+  const auto memory = fetch<mode>();
+  Y = memory;
+  set_flag(Z, Y == 0);
+  set_flag(N, Y & 0x80);
+}
 
-INSTRUCTION(ORA, IMMEDIATE);
-INSTRUCTION(ORA, ZERO_PAGE);
-INSTRUCTION(ORA, ZERO_PAGE_X);
-INSTRUCTION(ORA, ABSOLUTE);
-INSTRUCTION(ORA, ABSOLUTE_X);
-INSTRUCTION(ORA, ABSOLUTE_Y);
-INSTRUCTION(ORA, INDIRECT_X);
-INSTRUCTION(ORA, INDIRECT_Y);
+MODE(LSR, ACCUMULATOR);
+MODE(LSR, ZERO_PAGE);
+MODE(LSR, ZERO_PAGE_X);
+MODE(LSR, ABSOLUTE);
+MODE(LSR, ABSOLUTE_X);
+INSTRUCTION(LSR) {
+  auto value = shift_rotate_addressing<mode>();
+  set_flag(C, value & 1);
+  value >>= 1;
+  set_flag(Z, value == 0);
+  set_flag(N, 0);
+  store_shift_rotate<mode>(value);
+}
 
-INSTRUCTION(TAX, IMPLIED);
-INSTRUCTION(TXA, IMPLIED);
-INSTRUCTION(DEX, IMPLIED);
-INSTRUCTION(INX, IMPLIED);
-INSTRUCTION(TAY, IMPLIED);
-INSTRUCTION(TYA, IMPLIED);
-INSTRUCTION(DEY, IMPLIED);
-INSTRUCTION(INY, IMPLIED);
+INSTRUCTION(NOP, IMPLIED) { PC++; }
 
-INSTRUCTION(ROL, ACCUMULATOR);
-INSTRUCTION(ROL, ZERO_PAGE);
-INSTRUCTION(ROL, ZERO_PAGE_X);
-INSTRUCTION(ROL, ABSOLUTE);
-INSTRUCTION(ROL, ABSOLUTE_X);
+MODE(ORA, IMMEDIATE);
+MODE(ORA, ZERO_PAGE);
+MODE(ORA, ZERO_PAGE_X);
+MODE(ORA, ABSOLUTE);
+MODE(ORA, ABSOLUTE_X);
+MODE(ORA, ABSOLUTE_Y);
+MODE(ORA, INDIRECT_X);
+MODE(ORA, INDIRECT_Y);
+INSTRUCTION(ORA) {
+  const auto memory = fetch<mode>();
+  AC |= memory;
+  set_flag(Z, AC == 0);
+  set_flag(N, AC & 0x80);
+}
 
-INSTRUCTION(ROR, ACCUMULATOR);
-INSTRUCTION(ROR, ZERO_PAGE);
-INSTRUCTION(ROR, ZERO_PAGE_X);
-INSTRUCTION(ROR, ABSOLUTE);
-INSTRUCTION(ROR, ABSOLUTE_X);
+INSTRUCTION(TAX, IMPLIED) { transfer_flags(X = AC); }
+INSTRUCTION(TXA, IMPLIED) { transfer_flags(AC = X); }
+INSTRUCTION(DEX, IMPLIED) { register_dec(X); }
+INSTRUCTION(INX, IMPLIED) { register_inc(X); }
+INSTRUCTION(TAY, IMPLIED) { transfer_flags(Y = AC); }
+INSTRUCTION(TYA, IMPLIED) { transfer_flags(AC = Y); }
+INSTRUCTION(DEY, IMPLIED) { register_dec(Y); }
+INSTRUCTION(INY, IMPLIED) { register_inc(Y); }
 
-INSTRUCTION(RTI, IMPLIED);
+MODE(ROL, ACCUMULATOR);
+MODE(ROL, ZERO_PAGE);
+MODE(ROL, ZERO_PAGE_X);
+MODE(ROL, ABSOLUTE);
+MODE(ROL, ABSOLUTE_X);
+INSTRUCTION(ROL) {
+  auto value = shift_rotate_addressing<mode>();
+  const bool carry = value & 0x80;
+  value <<= 1;
+  value |= get_flag(C);
+  set_flag(C, carry);
+  set_flag(Z, value == 0);
+  set_flag(N, value & 0x80);
+  store_shift_rotate<mode>(value);
+}
 
-INSTRUCTION(RTS, IMPLIED);
+MODE(ROR, ACCUMULATOR);
+MODE(ROR, ZERO_PAGE);
+MODE(ROR, ZERO_PAGE_X);
+MODE(ROR, ABSOLUTE);
+MODE(ROR, ABSOLUTE_X);
+INSTRUCTION(ROR) {
+  auto value = shift_rotate_addressing<mode>();
+  const bool carry = value & 1;
+  value >>= 1;
+  value |= get_flag(C) << 7;
+  set_flag(C, carry);
+  set_flag(Z, value == 0);
+  set_flag(N, value & 0x80);
+  store_shift_rotate<mode>(value);
+}
 
-INSTRUCTION(SBC, IMMEDIATE);
-INSTRUCTION(SBC, ZERO_PAGE);
-INSTRUCTION(SBC, ZERO_PAGE_X);
-INSTRUCTION(SBC, ABSOLUTE);
-INSTRUCTION(SBC, ABSOLUTE_X);
-INSTRUCTION(SBC, ABSOLUTE_Y);
-INSTRUCTION(SBC, INDIRECT_X);
-INSTRUCTION(SBC, INDIRECT_Y);
+INSTRUCTION(RTI, IMPLIED) {
+  SR = pop_stack();
+  PC = pop_stack() + (pop_stack() << 8);
+}
 
-INSTRUCTION(STA, ZERO_PAGE);
-INSTRUCTION(STA, ZERO_PAGE_X);
-INSTRUCTION(STA, ABSOLUTE);
-INSTRUCTION(STA, ABSOLUTE_X);
-INSTRUCTION(STA, ABSOLUTE_Y);
-INSTRUCTION(STA, INDIRECT_X);
-INSTRUCTION(STA, INDIRECT_Y);
-INSTRUCTION(TXS, IMPLIED);
-INSTRUCTION(TSX, IMPLIED);
-INSTRUCTION(PHA, IMPLIED);
-INSTRUCTION(PLA, IMPLIED);
-INSTRUCTION(PHP, IMPLIED);
-INSTRUCTION(PLP, IMPLIED);
+INSTRUCTION(RTS, IMPLIED) {
+  PC = pop_stack() + (pop_stack() << 8) + 1;
+}
 
-INSTRUCTION(STX, ZERO_PAGE);
-INSTRUCTION(STX, ZERO_PAGE_Y);
-INSTRUCTION(STX, ABSOLUTE);
+MODE(SBC, IMMEDIATE);
+MODE(SBC, ZERO_PAGE);
+MODE(SBC, ZERO_PAGE_X);
+MODE(SBC, ABSOLUTE);
+MODE(SBC, ABSOLUTE_X);
+MODE(SBC, ABSOLUTE_Y);
+MODE(SBC, INDIRECT_X);
+MODE(SBC, INDIRECT_Y);
+INSTRUCTION(SBC) {  
+  const auto memory = fetch<mode>();
+  const types::word result = AC + ~memory + get_flag(C);
+  set_flag(C, result > 0xFF);
+  set_flag(Z, result == 0);
+  set_flag(V, (result ^ AC) & (result ^ ~memory) & 0x80);
+  set_flag(N, result & 0x80);
+  AC = result & 0xFF;
+}
 
-INSTRUCTION(STY, ZERO_PAGE);
-INSTRUCTION(STY, ZERO_PAGE_X);
-INSTRUCTION(STY, ABSOLUTE);
+MODE(STA, ZERO_PAGE_X);
+MODE(STA, ZERO_PAGE);
+MODE(STA, ABSOLUTE);
+MODE(STA, ABSOLUTE_X);
+MODE(STA, ABSOLUTE_Y);
+MODE(STA, INDIRECT_X);
+MODE(STA, INDIRECT_Y);
+INSTRUCTION(STA) { store<mode>(AC); }
+INSTRUCTION(TXS, IMPLIED) { transfer_flags(SP = X); }
+INSTRUCTION(TSX, IMPLIED) { transfer_flags(X = SP); }
+INSTRUCTION(PHA, IMPLIED) { push_stack(AC); }
+INSTRUCTION(PLA, IMPLIED) { AC = pop_stack(); }
+INSTRUCTION(PHP, IMPLIED) { push_stack(SR & 0b00110000); }
+INSTRUCTION(PLP, IMPLIED) { SR = pop_stack(); }
+
+MODE(STX, ZERO_PAGE);
+MODE(STX, ZERO_PAGE_Y);
+MODE(STX, ABSOLUTE);
+INSTRUCTION(STX) { store<mode>(X); }
+
+MODE(STY, ZERO_PAGE);
+MODE(STY, ZERO_PAGE_X);
+MODE(STY, ABSOLUTE);
+INSTRUCTION(STY) { store<mode>(Y); }
+
+/// The following are template specializations necessary to support other member
+/// functions that are used by the class.
 
 template<> [[nodiscard]] types::byte mos6502::fetch<IMMEDIATE>();
 template<> [[nodiscard]] types::byte mos6502::fetch<ZERO_PAGE>();
@@ -331,3 +574,9 @@ template<> void mos6502::store<ABSOLUTE_X>(types::byte data);
 template<> void mos6502::store<ABSOLUTE_Y>(types::byte data);
 template<> void mos6502::store<INDIRECT_X>(types::byte data);
 template<> void mos6502::store<INDIRECT_Y>(types::byte data);
+
+template<> [[nodiscard]] types::byte mos6502::shift_rotate_addressing<ACCUMULATOR>();
+template<> [[nodiscard]] types::byte mos6502::shift_rotate_addressing<ZERO_PAGE>();
+template<> [[nodiscard]] types::byte mos6502::shift_rotate_addressing<ZERO_PAGE_X>();
+template<> [[nodiscard]] types::byte mos6502::shift_rotate_addressing<ABSOLUTE>();
+template<> [[nodiscard]] types::byte mos6502::shift_rotate_addressing<ABSOLUTE_X>();
