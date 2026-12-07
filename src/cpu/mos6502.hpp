@@ -388,7 +388,7 @@ INSTRUCTION(JMP, INDIRECT) {
 
 INSTRUCTION(JSR, ABSOLUTE) {
   push_stack((PC >> 8) & 0xFF);
-  push_stack(PC & 0xFF);
+  push_stack((PC + 1) & 0xFF);
   PC = fetch_next_address();
 }
 
