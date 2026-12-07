@@ -1,3 +1,5 @@
+/// Common addressing mode definitions used by the 6502 architecture.
+
 #pragma once
 
 enum addressing_modes {
