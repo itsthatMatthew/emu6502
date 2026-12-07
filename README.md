@@ -83,7 +83,7 @@ without bit 6 preserves the source buffer. In text mode, printable ASCII bytes
 
 Each page is used differently by the processor, here is a comprehensive list of them.
 
-```s
+```text
 Width    Page   Usage                          
      ┌─ ┌──────┬─────────────┐                 
  256 │  │0x0000│Zero Page    │                 
@@ -113,12 +113,12 @@ Width    Page   Usage
 4096 │  │0xF100│    │0xF000│"smollibc"        │
      │  │0xF200│    │0xF100│reserved          │
      │  │ ...  │    │ ...  │impl. space       │
-     │  │0xFF00│    │0xFFEF│                  │
+     │  │0xFF00│    │0xFFEF│(4080 bytes)      │
      └─ └──────┴─── ├──────┼──────────────────┤
          I/O buffers│0xFFF0│Last key pressed  │
                     │0xFFF1│Draw-call register│
                     ├──────┼──────────────────┤
-                    │ ...  │Unused            │
+                    │ ...  │Currently unused  │
                     ├──────┼──────────────────┤
         Vector space│0xFFFA│NMI low byte      │
                     │0xFFFB│NMI high byte     │
