@@ -177,7 +177,15 @@ void memory_view::draw_rows(WINDOW* window, types::word start, int count,
       if (highlighted) wattroff(window, A_REVERSE | A_BOLD);
     }
     if (text_column >= 0) {
-      mvwaddnstr(window, row, text_column, ascii.data(), bytes_per_row);
+      for (int column = 0; column < bytes_per_row; ++column) {
+        const unsigned address = base + static_cast<unsigned>(column);
+        const bool highlighted = highlight_enabled && address <= 0xFFFF &&
+          address == highlight &&
+          (!clip_enabled || (address >= clip_start && address <= clip_end));
+        if (highlighted) wattron(window, A_REVERSE | A_BOLD);
+        mvwaddch(window, row, text_column + column, ascii[column]);
+        if (highlighted) wattroff(window, A_REVERSE | A_BOLD);
+      }
     }
     if (row_highlighted) mvwaddch(window, row, 1, '>');
   }
