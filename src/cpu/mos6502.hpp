@@ -522,7 +522,8 @@ MODE(SBC, INDIRECT_X);
 MODE(SBC, INDIRECT_Y);
 INSTRUCTION(SBC) {  
   const auto memory = fetch<mode>();
-  const types::word result = AC + ~memory + get_flag(C);
+  const types::word result =
+    AC + static_cast<types::byte>(~memory) + get_flag(C);
   set_flag(C, result > 0xFF);
   set_flag(Z, result == 0);
   set_flag(V, (result ^ AC) & (result ^ ~memory) & 0x80);
