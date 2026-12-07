@@ -116,6 +116,8 @@ struct mos6502 {
   [[nodiscard]] types::word fetch_next_address();
 
   template<addressing_modes mode>
+  [[noreturn]] types::word fetch_operand_address() { static_assert(false, "Unsupported addressing mode"); }
+  template<addressing_modes mode>
   [[noreturn]] types::byte fetch() { static_assert(false, "Unsupported addressing mode"); }
   template<addressing_modes mode>
   void store(types::byte data) { static_assert(false, "Unsupported addressing mode"); }
@@ -331,7 +333,7 @@ MODE(DEC, ZERO_PAGE_X);
 MODE(DEC, ABSOLUTE);
 MODE(DEC, ABSOLUTE_X);
 INSTRUCTION(DEC) {
-  const types::word address = fetch<mode>();
+  const types::word address = fetch_operand_address<mode>();
   const types::byte result = static_cast<types::byte>(m_memory.read(address) - 1);
   m_memory.write(address, result);
   set_flag(Z, result == 0);
@@ -367,7 +369,7 @@ MODE(INC, ZERO_PAGE_X);
 MODE(INC, ABSOLUTE);
 MODE(INC, ABSOLUTE_X);
 INSTRUCTION(INC) {
-  const auto address = fetch<mode>();
+  const types::word address = fetch_operand_address<mode>();
   types::byte result = static_cast<types::byte>(m_memory.read(address) + 1);
   m_memory.write(address, result);
   set_flag(Z, result == 0);
@@ -555,6 +557,11 @@ INSTRUCTION(STY) { store<mode>(Y); }
 
 /// The following are template specializations necessary to support other member
 /// functions that are used by the class.
+
+template<> [[nodiscard]] types::word mos6502::fetch_operand_address<ZERO_PAGE>();
+template<> [[nodiscard]] types::word mos6502::fetch_operand_address<ZERO_PAGE_X>();
+template<> [[nodiscard]] types::word mos6502::fetch_operand_address<ABSOLUTE>();
+template<> [[nodiscard]] types::word mos6502::fetch_operand_address<ABSOLUTE_X>();
 
 template<> [[nodiscard]] types::byte mos6502::fetch<IMMEDIATE>();
 template<> [[nodiscard]] types::byte mos6502::fetch<ZERO_PAGE>();

@@ -20,6 +20,40 @@ cmake --build build --parallel
 ./build/emu6502
 ```
 
+The emulator starts with zeroed memory when no file is supplied. To load a
+binary memory image or assemble a source file at startup, pass its path:
+
+```sh
+./build/emu6502 examples/assemblies/display_test.asm
+./build/emu6502 program.bin
+```
+
+Assembly sources are recognized by their text syntax, so the file extension
+does not matter. Binary files are loaded directly. Startup loading happens
+before the debugger opens; invalid input is reported in the terminal.
+
+## Assembler
+
+Builds an assembler CLI alongside the emulator:
+
+```sh
+./build/emu6502-assembler snake.asm -o snake.bin
+```
+
+The source extension is unrestricted. If `-o` is omitted, the assembler writes
+the source filename with a `.bin` extension. The output is always a zero-filled
+64 KiB memory image, with assembled sections placed at their `.org` addresses,
+ready to load into the emulator with `Ctrl+L`.
+
+Mnemonics and directives are case-insensitive; labels and `.define` names are
+case-sensitive. Supported directives are `.org`, `.define`, `.include`,
+`.byte`, `.word`, and `.text`. Includes are resolved relative to the including
+file. Numeric literals may be decimal (`42`), hexadecimal (`$2A` or `0x2A`),
+binary (`%00101010`), or quoted characters (`'A'`). Standard 6502 immediate,
+zero-page, absolute, indexed, indirect, and relative addressing forms are
+supported; zero-page versus absolute is selected from the resolved operand
+value. For example, `LDA #$2A`, `LDA $20,X`, `LDA ($20),Y`, and `BNE loop`.
+
 ## Terminal debugger
 
 ![Manually writing into memory and resettnig the program counter](./docs/media/memory_manip.gif)
@@ -42,13 +76,13 @@ Controls are activated with Ctrl held:
 - `Ctrl+Space`: start or pause the emulated clock.
 - `Ctrl+N`: execute one instruction while paused.
 - `Ctrl+T`: reset the CPU registers and load the program counter from the reset
-  vector. Loading a binary also resets the CPU after a successful load.
+  vector. Loading a memory file also resets the CPU after a successful load.
 - `Ctrl+U` / `Ctrl+D`: increase or decrease the clock frequency by a factor of
   10.
-- `Ctrl+L`: load a binary file into memory starting at `0x0000`. Files larger
-  than 64 KiB are rejected; shorter files replace only their corresponding
-  initial memory bytes. A successful load resets CPU registers and loads the
-  program counter from the reset vector.
+- `Ctrl+L`: load a binary or assembly file. Binary files are loaded starting at
+  `0x0000`; files larger than 64 KiB are rejected, and shorter files replace
+  only their corresponding initial memory bytes. Assembly files are assembled
+  as full memory images. A successful load resets the CPU from the reset vector.
 - `Ctrl+B`: dump the complete 64 KiB memory address space to a binary file.
   Enter a path to load or dump; Escape cancels.
 - `Ctrl+W`: write a byte to memory. Enter a value to write it at the PC captured
@@ -81,6 +115,11 @@ without bit 6 preserves the source buffer. In text mode, printable ASCII bytes
 
 ## Memory layout for the emulator architecture
 
+CPU writes to the ROM range (`0x0600-0x0FFF`) raise a memory-protection fault
+and stop execution with an error message. The emulator does not currently have
+a dedicated memory-fault interrupt, so the fault does not use the IRQ vector.
+Host-side memory loading and debugger edits can still modify ROM.
+
 Each page is used differently by the processor, here is a comprehensive list of them.
 
 ```text
@@ -104,21 +143,16 @@ Each page is used differently by the processor, here is a comprehensive list of 
       ├─ ├──────┼─────────────┤                         
       │  │0x1000│RAM          │                         
       │  │0x1100│             │                         
-57344 │  │0x1200│ (loadable   │                         
+61184 │  │0x1200│ (loadable   │                         
       │  │ ...  │ +writable)  │                         
-      │  │0xEE00│             │                         
-      │  │0xEF00│             │                         
+      │  │0xFD00│             │                         
+      │  │0xFE00│             │                         
       ├─ ├──────┼─────────────┘                         
-      │  │0xF000│Aux ┌──────┬──────────────────┐ ─┐     
- 4096 │  │0xF100│    │0xF000│"smollibc"        │  │     
-      │  │0xF200│    │0xF100│reserved          │  │ 4080
-      │  │ ...  │    │ ...  │impl. space       │  │     
-      │  │0xFF00│    │0xFFEF│                  │  │     
-      └─ └──────┴─── ├──────┼──────────────────┤ ─┤     
-          I/O buffers│0xFFF0│Last key pressed  │  │     
-                     │0xFFF1│Draw-call register│  │ 16  
-                     ├──────┼──────────────────┤  │     
-                     │ ...  │Unused            │  │     
+  256 │  │0xFF00│Aux ┌──────┬──────────────────┐ ─┐     
+      └─ └──────┴─── │0xFF00│Last key pressed  │  │ 2   
+                     │0xFF01│Draw-call register│  │     
+                     ├──────┼──────────────────┤ ─┤     
+                     │ ...  │Unused            │  │ 248 
                      ├──────┼──────────────────┤ ─┤     
          Vector space│0xFFFA│NMI low byte      │  │     
                      │0xFFFB│NMI high byte     │  │     

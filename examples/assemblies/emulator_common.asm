@@ -1,0 +1,17 @@
+.define FRAME_BUFFER_START $0200
+.define PROGRAM_START $0600
+
+.define INPUT_KEY_BUFFER $FF00
+.define DISPLAY_REGISTER $FF01
+
+.define CLEAR_CALL $40
+.define DRAW_CALL $80
+.define CLEAR_AND_DRAW_CALL $C0
+
+.define VECTOR_SPACE_START $FFFA
+.define NMI_LB $FFFA
+.define NMI_HB $FFFB
+.define RES_LB $FFFC
+.define RES_HB $FFFD
+.define IRQ_LB $FFFE
+.define IRQ_HB $FFFF

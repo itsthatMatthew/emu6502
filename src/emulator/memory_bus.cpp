@@ -1,31 +1,13 @@
 #include "emulator/memory_bus.hpp"
-#include "cpu/mos6502.hpp"
+#include "assembler/assembler.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
+#include <stdexcept>
 #include <vector>
 
 namespace emulator_app {
-
-memory_bus::memory_bus() {
-  const std::array<types::byte, 17> program = {
-    0xA2, 0x00, // LDX #$00
-    0x8A,       // TXA
-    0x9D, static_cast<types::byte>(FRAMEBUFFER_START),
-    static_cast<types::byte>(FRAMEBUFFER_START >> 8), // STA framebuffer,X
-    0xE8,             // INX
-    0xD0, 0xF9,       // BNE loop
-    0xA9, 0x80, // LDA #$80 (draw)
-    0x8D, static_cast<types::byte>(DISPLAY_REGISTER),
-    static_cast<types::byte>(DISPLAY_REGISTER >> 8), // STA display register
-    0x4C, 0x0E, 0x06 // JMP $060E
-  };
-  std::copy(program.begin(), program.end(), m_bytes.begin() + 0x0600);
-  m_bytes[mos6502::RES_LB] = 0x00;
-  m_bytes[mos6502::RES_HB] = 0x06;
-  m_bytes[mos6502::IRQ_LB] = 0x00;
-  m_bytes[mos6502::IRQ_HB] = 0x06;
-}
 
 types::byte memory_bus::operator[](types::word address) const {
   return m_bytes[address];
@@ -41,6 +23,21 @@ types::byte memory_bus::read(types::word address) {
 }
 
 void memory_bus::write(types::word address, types::byte value) {
+  if (address >= ROM_START && address < ROM_END) {
+    char message[64];
+    std::snprintf(message, sizeof(message),
+                  "CPU write to read-only ROM at 0x%04X.",
+                  static_cast<unsigned>(address));
+    throw std::runtime_error(message);
+  }
+  write_unprotected(address, value);
+}
+
+void memory_bus::write_external(types::word address, types::byte value) {
+  write_unprotected(address, value);
+}
+
+void memory_bus::write_unprotected(types::word address, types::byte value) {
   if (address < 0x0100) m_last_zero_page_access = address;
   m_bytes[address] = value;
 
@@ -85,6 +82,21 @@ bool memory_bus::load_binary(std::string const& path, std::string& error) {
   }
 
   std::copy(data.begin(), data.end(), m_bytes.begin());
+  return true;
+}
+
+bool memory_bus::load_memory_file(std::string const& path, std::string& error) {
+  if (!assembler::compiler::is_assembly_source(path)) {
+    return load_binary(path, error);
+  }
+
+  assembler::compiler compiler;
+  assembler::compiler::memory_image image{};
+  if (const auto assembly_error = compiler.assemble(path, image)) {
+    error = *assembly_error;
+    return false;
+  }
+  m_bytes = image;
   return true;
 }
 

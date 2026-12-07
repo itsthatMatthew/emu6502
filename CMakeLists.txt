@@ -23,10 +23,17 @@ add_executable(emu6502
   src/grimoire/views/monitor_view.cpp
   src/emulator/emulator.cpp
   src/emulator/memory_bus.cpp
+  src/assembler/assembler.cpp
   )
 
 target_include_directories(emu6502 PRIVATE src)
-
 target_compile_options(emu6502 PRIVATE -Wall -Wextra)
-
 target_link_libraries(emu6502 PRIVATE ncurses)
+
+add_executable(emu6502-assembler
+  src/assembler/main.cpp
+  src/assembler/assembler.cpp
+)
+
+target_include_directories(emu6502-assembler PRIVATE src)
+target_compile_options(emu6502-assembler PRIVATE -Wall -Wextra)

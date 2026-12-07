@@ -22,7 +22,7 @@ void controls_view::draw(WINDOW* window) {
     label(1, 2, controls).draw(window);
   }
   if (height > 3) {
-    label(2, 2, "CTRL+W write; CTRL+L load binary; CTRL+B dump memory; CTRL+M memory; CTRL+O overview")
+    label(2, 2, "CTRL+W write; CTRL+L load file; CTRL+B dump memory; CTRL+M memory; CTRL+O overview")
       .draw(window);
   }
   if (height > 4) {

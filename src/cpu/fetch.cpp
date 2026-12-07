@@ -12,6 +12,23 @@ types::word mos6502::fetch_next_address() {
   return (high << 8) + low;
 }
 
+template<> types::word mos6502::fetch_operand_address<ZERO_PAGE>() {
+  return fetch_next_byte();
+}
+
+template<> types::word mos6502::fetch_operand_address<ZERO_PAGE_X>() {
+  const types::byte zp_ptr = fetch_next_byte();
+  return static_cast<types::byte>(zp_ptr + X);
+}
+
+template<> types::word mos6502::fetch_operand_address<ABSOLUTE>() {
+  return fetch_next_address();
+}
+
+template<> types::word mos6502::fetch_operand_address<ABSOLUTE_X>() {
+  return static_cast<types::word>(fetch_next_address() + X);
+}
+
 template<> types::byte mos6502::fetch<ACCUMULATOR>() {
   return AC;
 }

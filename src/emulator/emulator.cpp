@@ -7,11 +7,13 @@
 #include <exception>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace emulator_app {
 
-emulator::emulator()
-  : m_cpu(m_memory),
+emulator::emulator(memory_bus memory)
+  : m_memory(std::move(memory)),
+    m_cpu(m_memory),
     m_ui(m_cpu, m_memory, m_memory.display_frame(), m_memory.text_mode(),
          m_memory.last_zero_page_access()) {
   m_next_cycle = std::chrono::steady_clock::now();
@@ -157,7 +159,7 @@ void emulator::handle_write_prompt(int key) {
     types::word address = 0;
     types::byte value = 0;
     if (parse_memory_write(m_write_input, m_write_default_address, address, value)) {
-      m_memory.write(address, value);
+      m_memory.write_external(address, value);
       char message[64];
       std::snprintf(message, sizeof(message), "Wrote 0x%02X to 0x%04X.",
                     static_cast<unsigned>(value), static_cast<unsigned>(address));
@@ -202,7 +204,7 @@ void emulator::handle_file_prompt(int key) {
       std::string error;
       const bool loaded = m_prompt == prompt::load_file;
       const bool succeeded = loaded
-        ? m_memory.load_binary(m_file_input, error)
+        ? m_memory.load_memory_file(m_file_input, error)
         : m_memory.dump_binary(m_file_input, error);
       if (succeeded) {
         if (loaded) {
@@ -210,7 +212,7 @@ void emulator::handle_file_prompt(int key) {
           m_next_cycle = std::chrono::steady_clock::now();
         }
         m_status = loaded
-          ? "Loaded binary '" + m_file_input +
+          ? "Loaded memory file '" + m_file_input +
             "' at 0x0000 and reset CPU."
           : "Dumped 64 KiB memory to '" + m_file_input + "'.";
         m_prompt = prompt::none;
@@ -332,7 +334,7 @@ void emulator::handle_control_key(int key) {
     case 12: // Ctrl+L
       m_prompt = prompt::load_file;
       m_file_input.clear();
-      m_status = "Load binary at 0x0000: _  Enter=load Esc=cancel";
+      m_status = "Load binary or assembly at 0x0000: _  Enter=load Esc=cancel";
       m_redraw = true;
       break;
     case 2: // Ctrl+B

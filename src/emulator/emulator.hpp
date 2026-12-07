@@ -12,7 +12,7 @@ namespace emulator_app {
 
 class emulator {
 public:
-  emulator();
+  explicit emulator(memory_bus memory = {});
   int run();
 
 private:
