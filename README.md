@@ -5,38 +5,19 @@
 This is a 6502 emulator project. Its main goal is to provide a visual
 representation of the processor's inner workings, down to the individual instruction level.
 
-This porject uses ncurses, isntall it.
+The porject uses ncurses, hence it's only compatible with supporting Linux distros. Ncurses needs to be installed if you want to build and/or run the emulator:
 
 ```sh
-sudo apt install ncurses-dev
+sudo apt install ncurses-dev cmake g++ -y
 ```
 
-You can build with cmake from the repo's root directory. Once finished, you can
-simply run the emulator in your terminal window.
+You can build the project with cmake from the repo's root directory. Once finished, you can simply run the emulator in your terminal window.
 
 ```sh
 cmake -S . -B build
 cmake --build build --parallel
 
 ./build/emu6502
-```
-
-## Memory layout for the emulator architecture
-
-Each page is used differently by the processor, here is a comprehensive list of them.
-
-```s
-Range         (width) - Usage
-0x0000-0x00FF (256)   - Zero Page
-0x0100-0x01FF (256)   - Stack
-0x0200-0x05FF (1024)  - PPU image buffer (32x32 pixels in row order)
-0x0600-0x0FFF (2560)  - ROM (loadable)
-0x1000-0xEFFF (57344) - RAM (loadable, writeable)
-0xF000-0xFFEF (4080)  - smollibc implementation - *under construction*
-0xFFF0-0xFFFF (16)    - I/O space
-       0xFFF0           - Last key pressed
-       0xFFF1           - Display mode and draw-call register
-0xFFFA-0xFFFF (6)     - Vector space
 ```
 
 ## Terminal debugger
@@ -97,3 +78,53 @@ buffer without changing the currently displayed frame or its mode. A draw
 without bit 6 preserves the source buffer. In text mode, printable ASCII bytes
 (`0x20-0x7E`) are shown and other values appear as spaces. For example, write
 `0x80` to draw in color mode or `0x81` to draw in text mode.
+
+## Memory layout for the emulator architecture
+
+Each page is used differently by the processor, here is a comprehensive list of them.
+
+```s
+Width    Page   Usage                          
+     ┌─ ┌──────┬─────────────┐                 
+ 256 │  │0x0000│Zero Page    │                 
+     ├─ ├──────┼─────────────┤                 
+ 256 │  │0x0100│Stack        │                 
+     ├─ ├──────┼─────────────┤                 
+     │  │0x0200│PPU          │                 
+1024 │  │0x0300│image buffer │                 
+     │  │0x0400│(32x32 pixels│                 
+     │  │0x0500│in row order)│                 
+     ├─ ├──────┼─────────────┤                 
+     │  │0x0600│ROM          │                 
+     │  │0x0700│             │                 
+2560 │  │0x0800│ (loadable)  │                 
+     │  │ ...  │             │                 
+     │  │0x0E00│             │                 
+     │  │0x0F00│             │                 
+     ├─ ├──────┼─────────────┤                 
+     │  │0x1000│RAM          │                 
+     │  │0x1100│             │                 
+7344 │  │0x1200│ (loadable   │                 
+     │  │ ...  │ +writable)  │                 
+     │  │0xEE00│             │                 
+     │  │0xEF00│             │                 
+     ├─ ├──────┼─────────────┘                 
+     │  │0xF000│Aux ┌──────┬──────────────────┐
+4096 │  │0xF100│    │0xF000│"smollibc"        │
+     │  │0xF200│    │0xF100│reserved          │
+     │  │ ...  │    │ ...  │impl. space       │
+     │  │0xFF00│    │0xFFEF│                  │
+     └─ └──────┴─── ├──────┼──────────────────┤
+         I/O buffers│0xFFF0│Last key pressed  │
+                    │0xFFF1│Draw-call register│
+                    ├──────┼──────────────────┤
+                    │ ...  │Unused            │
+                    ├──────┼──────────────────┤
+        Vector space│0xFFFA│NMI low byte      │
+                    │0xFFFB│NMI high byte     │
+                    │0xFFFC│RES low byte      │
+                    │0xFFFD│RES high byte     │
+                    │0xFFFE│IRQ low byte      │
+                    │0xFFFF│IRQ high byte     │
+                    └──────┴──────────────────┘
+```
