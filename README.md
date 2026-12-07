@@ -84,47 +84,47 @@ without bit 6 preserves the source buffer. In text mode, printable ASCII bytes
 Each page is used differently by the processor, here is a comprehensive list of them.
 
 ```text
-Width    Page   Usage                          
-     ┌─ ┌──────┬─────────────┐                 
- 256 │  │0x0000│Zero Page    │                 
-     ├─ ├──────┼─────────────┤                 
- 256 │  │0x0100│Stack        │                 
-     ├─ ├──────┼─────────────┤                 
-     │  │0x0200│PPU          │                 
-1024 │  │0x0300│image buffer │                 
-     │  │0x0400│(32x32 pixels│                 
-     │  │0x0500│in row order)│                 
-     ├─ ├──────┼─────────────┤                 
-     │  │0x0600│ROM          │                 
-     │  │0x0700│             │                 
-2560 │  │0x0800│ (loadable)  │                 
-     │  │ ...  │             │                 
-     │  │0x0E00│             │                 
-     │  │0x0F00│             │                 
-     ├─ ├──────┼─────────────┤                 
-     │  │0x1000│RAM          │                 
-     │  │0x1100│             │                 
-7344 │  │0x1200│ (loadable   │                 
-     │  │ ...  │ +writable)  │                 
-     │  │0xEE00│             │                 
-     │  │0xEF00│             │                 
-     ├─ ├──────┼─────────────┘                 
-     │  │0xF000│Aux ┌──────┬──────────────────┐
-4096 │  │0xF100│    │0xF000│"smollibc"        │
-     │  │0xF200│    │0xF100│reserved          │
-     │  │ ...  │    │ ...  │impl. space       │
-     │  │0xFF00│    │0xFFEF│(4080 bytes)      │
-     └─ └──────┴─── ├──────┼──────────────────┤
-         I/O buffers│0xFFF0│Last key pressed  │
-                    │0xFFF1│Draw-call register│
-                    ├──────┼──────────────────┤
-                    │ ...  │Currently unused  │
-                    ├──────┼──────────────────┤
-        Vector space│0xFFFA│NMI low byte      │
-                    │0xFFFB│NMI high byte     │
-                    │0xFFFC│RES low byte      │
-                    │0xFFFD│RES high byte     │
-                    │0xFFFE│IRQ low byte      │
-                    │0xFFFF│IRQ high byte     │
-                    └──────┴──────────────────┘
+ Width    Page   Usage                                  
+      ┌─ ┌──────┬─────────────┐                         
+  256 │  │0x0000│Zero Page    │                         
+      ├─ ├──────┼─────────────┤                         
+  256 │  │0x0100│Stack        │                         
+      ├─ ├──────┼─────────────┤                         
+      │  │0x0200│PPU          │                         
+ 1024 │  │0x0300│image buffer │                         
+      │  │0x0400│(32x32 pixels│                         
+      │  │0x0500│in row order)│                         
+      ├─ ├──────┼─────────────┤                         
+      │  │0x0600│ROM          │                         
+      │  │0x0700│             │                         
+ 2560 │  │0x0800│ (loadable)  │                         
+      │  │ ...  │             │                         
+      │  │0x0E00│             │                         
+      │  │0x0F00│             │                         
+      ├─ ├──────┼─────────────┤                         
+      │  │0x1000│RAM          │                         
+      │  │0x1100│             │                         
+57344 │  │0x1200│ (loadable   │                         
+      │  │ ...  │ +writable)  │                         
+      │  │0xEE00│             │                         
+      │  │0xEF00│             │                         
+      ├─ ├──────┼─────────────┘                         
+      │  │0xF000│Aux ┌──────┬──────────────────┐ ─┐     
+ 4096 │  │0xF100│    │0xF000│"smollibc"        │  │     
+      │  │0xF200│    │0xF100│reserved          │  │ 4080
+      │  │ ...  │    │ ...  │impl. space       │  │     
+      │  │0xFF00│    │0xFFEF│                  │  │     
+      └─ └──────┴─── ├──────┼──────────────────┤ ─┤     
+          I/O buffers│0xFFF0│Last key pressed  │  │     
+                     │0xFFF1│Draw-call register│  │ 16  
+                     ├──────┼──────────────────┤  │     
+                     │ ...  │Unused            │  │     
+                     ├──────┼──────────────────┤ ─┤     
+         Vector space│0xFFFA│NMI low byte      │  │     
+                     │0xFFFB│NMI high byte     │  │     
+                     │0xFFFC│RES low byte      │  │ 6   
+                     │0xFFFD│RES high byte     │  │     
+                     │0xFFFE│IRQ low byte      │  │     
+                     │0xFFFF│IRQ high byte     │  │     
+                     └──────┴──────────────────┘ ─┘     
 ```
