@@ -445,7 +445,7 @@ INSTRUCTION(LSR) {
   store_shift_rotate<mode>(value);
 }
 
-INSTRUCTION(NOP, IMPLIED) { PC++; }
+INSTRUCTION(NOP, IMPLIED) { }
 
 MODE(ORA, IMMEDIATE);
 MODE(ORA, ZERO_PAGE);
